@@ -86,6 +86,12 @@ input,select,textarea{max-width:100%;min-width:0}
 .cvb-layout>*{min-width:0}
 .cvb-card{max-width:100%}
 .cvb-bottombar{max-width:100%}
+@media (max-width:560px){
+  .cvb-colors{flex-wrap:wrap;row-gap:8px}
+  .cvb-colors-label{flex:0 0 100%}
+  .cvb-swatch{width:34px;height:34px;flex:0 0 34px}
+  .cvb-swatch[aria-pressed="true"]{transform:none;box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--cv-pick)}
+}
 </style>
 </head>
   <body>
