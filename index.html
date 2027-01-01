@@ -315,7 +315,24 @@ html[data-fx="night"] .job-match[data-band="weak"]{--match:#FB7185}
 @media print{ #fx-switch{display:none!important} html[data-fx="night"] body::before, html[data-fx="night"] body::after{display:none!important} }
 </style>
 </head>
-  <script id="fx-lang-early">
+  <script id="fx-embed-guard">
+/* الدليل بيتفتح أحيانًا جوّه webview/iframe تطبيق: نكسر الإطار، وأي لينك خارجي
+   يفتح في تاب/متصفح خارجي بدل ما يتحمّل جوه الصفحة. */
+(function () {
+  try { if (window.top && window.self && window.top !== window.self) { window.top.location = window.self.location.href; } } catch (e) { /* cross-origin: الإطار الأب مش من حقنا */ }
+  function external(href) { return /^https?:\/\//i.test(String(href || "")); }
+  document.addEventListener("click", function (e) {
+    var a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
+    if (!a) return;
+    var h = a.getAttribute("href") || "";
+    if (!external(h)) return;
+    if (a.target === "_blank") { a.setAttribute("rel", "noopener noreferrer"); return; }
+    e.preventDefault();
+    window.open(h, "_blank", "noopener,noreferrer");
+  }, true);
+})();
+</script>
+<script id="fx-lang-early">
 /* the first paint used the static lang="ar" and printed Arabic months inside English cards.
    Decide the language before the body parses. */
 (function(){try{var a=JSON.parse(localStorage.getItem("dlyl-v2")||"null");var l=(a&&a.lang)||null;
@@ -485,10 +502,10 @@ function openSheet(info,view){
   sheet.classList.add("open");document.body.style.overflow="hidden";
   clearTimeout(noteTimer);
   if(view==="profile"){fillProfile();showView("profile");}
-  else if(cur.url&&!isBlocked(cur.url)){
-    showView("frame");$("pro-frame").src=cur.url;
-    noteTimer=setTimeout(function(){if(sheet.classList.contains("open"))$("pro-note").classList.add("show");},7000);
-  }else if(cur.url){showView("blocked");$("pro-frame").src="about:blank";}
+  else if(cur.url){
+    /* مواقع الشركات بترفض التضمين (X-Frame-Options/CSP) — مفيش تحميل جوه إطار خالص */
+    showView("blocked");$("pro-frame").src="about:blank";
+  }
   else{fillProfile();showView("profile");}
   $("pro-back").focus();
 }
@@ -531,8 +548,8 @@ $("pf-download").addEventListener("click",function(){
   setTimeout(function(){URL.revokeObjectURL(a.href);},4000);});
 $("pf-back-apply").addEventListener("click",function(){
   saveProfile(collectProfile());
-  if(cur.url&&!isBlocked(cur.url)){showView("frame");if(!$("pro-frame").src||$("pro-frame").src.indexOf("about:")===0)$("pro-frame").src=cur.url;}
-  else if(cur.url)showView("blocked");else closeSheet();});
+  if(cur.url){showView("blocked");$("pro-frame").src="about:blank";}
+  else closeSheet();});
 $("pf-file").addEventListener("change",function(){cvFile=this.files&&this.files[0]?this.files[0]:null;
   if(cvFile)toast(L("ملف CV جاهز: ","CV file ready: ")+cvFile.name);});
 fab.addEventListener("click",function(){openSheet({title:L("بروفايلي وCV","My profile & CV"),company:"",url:"",email:"",wa:"",tel:"",origin:null},"profile");});
@@ -4852,6 +4869,12 @@ function filterJobs() {
 function jobsResultsHTML() {
   var list = filterJobs();
   var shown = list.slice(0, JS_.limit);
+  /* الورقة والـPDF بيطبعوا اللي المستخدم شايفه بالظبط: بنسجّل اللي اترسم هنا */
+  try {
+    /* filterJobs بترجّع أغلفة {v: سجل} — المفتاح جوه .v */
+    window.__shownIds = shown.map(function (x) { return (x && x.v ? x.v : x).__i; }).filter(function (i) { return typeof i === "number"; });
+    window.__shownTotal = list.length;
+  } catch (e) {}
   var unknownY = 0;
   if (JS_.years !== "" && !JS_.unknownYears) liveAll().forEach(function (v) { if ((v.__years === null || v.__years === undefined)) unknownY++; });
   var unknownInList = 0;
@@ -5558,7 +5581,9 @@ function buildPrintHTML() {
     return "<tr><td>" + esc(c.ar || "") + "</td><td>" + esc(c.en || "") + "</td><td>" + esc(c.sector || "") + "</td><td>" + esc(c.city || "") + "</td><td>" +
       (c.careers ? '<span class="pp-url">' + esc(c.careers) + "</span>" : "") + "</td><td>" + (c.email ? '<span class="pp-url">' + esc(c.email) + "</span>" : "") + "</td></tr>";
   }).join("");
-  var jobs = liveAll().map(function (v) {
+  var _ids = Array.isArray(window.__shownIds) ? window.__shownIds : null;
+  var printSet = _ids && _ids.length ? _ids.map(function (i) { return D.V[i]; }).filter(Boolean) : liveAll();
+  var jobs = printSet.map(function (v) {
     return "<tr><td>" + esc(v.title || "") + "</td><td>" + esc(v.company || "") + "</td><td>" + esc(v.city || "") + "</td><td>" + esc(v.__date ? arDate(v.__date) : "") + "</td><td>" +
       esc(v.__sal.min ? v.__sal.text : "") + "</td><td>" + (v.url ? '<span class="pp-url">' + esc(v.url) + "</span>" : "") + "</td></tr>";
   }).join("");
@@ -5582,9 +5607,10 @@ function buildPrintHTML() {
     "<h2>" + T("الشركات (" + num(D.C.length) + ")", "Companies") + "</h2>" +
     '<table><colgroup><col style="width:19%"><col style="width:15%"><col style="width:15%"><col style="width:9%"><col style="width:24%"><col style="width:18%"></colgroup>' +
     "<thead><tr><th>" + T("الاسم", "Name") + "</th><th>EN</th><th>" + T("القطاع", "Sector") + "</th><th>" + T("المدينة", "City") + "</th><th>" + T("رابط التوظيف", "Careers") + "</th><th>" + T("إيميل", "Email") + "</th></tr></thead><tbody>" + companies + "</tbody></table>" +
-    "<h2>" + T("الشواغر الحية (" + num(liveAll().length) + ")", "Live vacancies") + "</h2>" +
+    "<h2>" + T("الشواغر المعروضة (" + num(printSet.length) + ")", "Vacancies shown") + "</h2>" +
     '<table><colgroup><col style="width:22%"><col style="width:24%"><col style="width:13%"><col style="width:10%"><col style="width:12%"><col style="width:19%"></colgroup>' +
-    "<thead><tr><th>" + T("الوظيفة", "Role") + "</th><th>" + T("الشركة", "Company") + "</th><th>" + T("المدينة", "City") + "</th><th>" + T("التاريخ", "Date") + "</th><th>" + T("الراتب", "Salary") + "</th><th>" + T("الرابط", "Link") + "</th></tr></thead><tbody>" + jobs + "</tbody></table>";
+    "<thead><tr><th>" + T("الوظيفة", "Role") + "</th><th>" + T("الشركة", "Company") + "</th><th>" + T("المدينة", "City") + "</th><th>" + T("التاريخ", "Date") + "</th><th>" + T("الراتب", "Salary") + "</th><th>" + T("الرابط", "Link") + "</th></tr></thead><tbody>" + jobs + "</tbody></table>" +
+    '<p class="pp-sub">' + T("دي نسخة من الوظايف المعروضة بعد الفلاتر. إجمالي الوظايف الحية في الدليل: " + num(liveAll().length) + " — المخفي بالفلاتر: " + num(Math.max(0, liveAll().length - printSet.length)) + ".", "A copy of the vacancies shown after filters. Live vacancies in the directory: " + num(liveAll().length) + " — hidden by filters: " + num(Math.max(0, liveAll().length - printSet.length)) + ".") + "</p>";
 }
 function doPrint() {
   /* the CV builder prints its own sheet; the directory print just hides it */
